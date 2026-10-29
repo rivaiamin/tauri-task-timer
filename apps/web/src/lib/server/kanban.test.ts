@@ -120,8 +120,17 @@ describe('kanban refresh', () => {
     const task = await svc.createTask(USER, { label: 'US-88', description: null, workDate: DAY });
     svc.upsertIntegration(USER, task.id, 'jira', 'issue_key', 'US-88');
     svc.upsertIntegration(USER, task.id, 'jira', 'status', 'To Do');
-    const result = await kanban.refreshKanbanStatuses(USER);
+    const result = await kanban.refreshKanbanStatuses(USER, DAY);
     expect(result.updated).toContainEqual({ key: 'US-88', status: 'Local OK' });
     expect(result.warnings.some((w) => w.startsWith('US-88:'))).toBe(false);
+    const dbmod = await import('./db');
+    const { taskDays } = await import('./db/schema');
+    const { eq } = await import('drizzle-orm');
+    const day = dbmod.db
+      .select()
+      .from(taskDays)
+      .where(eq(taskDays.taskId, task.id))
+      .get();
+    expect(day?.status).toBe('41');
   });
 });

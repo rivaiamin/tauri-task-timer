@@ -67,7 +67,7 @@ function setup(): BetterSQLite3Database<typeof schema> {
 describe('statusForRunState', () => {
 	it('names a status for every combination of the two flags', () => {
 		expect(statusForRunState(true, false)).toBe('21');
-		expect(statusForRunState(false, true)).toBe('31');
+		expect(statusForRunState(false, true)).toBe('51');
 		expect(statusForRunState(false, false)).toBe('11');
 		// A running task that is also flagged done still reads In Progress — the
 		// live timer is the more specific state.
@@ -126,7 +126,7 @@ describe('autoStatus', () => {
 		// Done: Done, even straight from a legacy value.
 		setState(2, { done: true });
 		autoStatus(db, 'u1', 2, DAY);
-		expect(statusOf(2)).toBe('31');
+		expect(statusOf(2)).toBe('51');
 
 		// Un-done: back to To Do rather than staying on Done.
 		setState(2, { done: false });
@@ -153,7 +153,7 @@ describe('autoStatus', () => {
 
 		setState(1, { isRunning: false });
 		autoStatus(db, 'u1', 1, DAY);
-		expect(statusOf(1)).toBe('31');
+		expect(statusOf(1)).toBe('51');
 	});
 
 	it('is scoped to the owning user, and a missing row is a no-op', () => {

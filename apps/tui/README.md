@@ -98,11 +98,11 @@ edit:
 | start (`Space`) | In Progress (`21`) |
 | stop (`Space`) | To Do (`11`) |
 | reset / reset all (`r` / `R`) | To Do (`11`) |
-| done (`D`) | Done (`31`) |
+| done (`D`) | Cek di Local (`51`) |
 | un-done (`D` again) | To Do (`11`) |
 
-A task already checked done keeps `Done` through a stop; only un-checking it
-returns the row to To Do. Focus-mode switch and the agent hooks behave the same
+A task already checked done keeps `Cek di Local` through a stop; only un-checking it
+returns the row to To Do. Starting the timer again clears the done check first. Focus-mode switch and the agent hooks behave the same
 way as a stop. The CLI (`start`, `stop`, `done`, `reset`, `reset-all`) writes the
 same field.
 
@@ -115,7 +115,12 @@ survive these events — the timer owns the field.
 ```bash
 task-timer-tui --json status set US-2449 "Local OK"
 task-timer-tui --json status set US-2449 41          # same thing by id
+task-timer-tui --json jira apply-status US-2449 "Local OK"  # mirror JIRA / pipeline into today's row
 ```
+
+After `kanban refresh` or `jira-local-ok-pr-sync` (non-dry-run), linked tasks get
+both the `jira/status` integration row and today's `task_days.status` updated when
+the timer is not running. Running tasks keep In Progress until stopped.
 
 The status is picked from the same `JIRA_STATUSES` catalog the edit form uses, so
 an unknown value is rejected (with the accepted list) rather than written into the

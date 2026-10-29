@@ -16,14 +16,14 @@ const { tasks, taskDays } = schema;
 
 /**
  * The status a task's own state implies, as a catalog id:
- * running → In Progress (`21`), done → Done (`31`), stopped and unfinished → To Do (`11`).
+ * running → In Progress (`21`), done → Cek di Local (`51`), stopped and unfinished → To Do (`11`).
  *
  * Total on purpose: every combination of the two flags names a status, so a stop
  * cannot leave the row reading In Progress with no timer behind it.
  */
 export function statusForRunState(isRunning: boolean, isDone: boolean): string {
 	if (isRunning) return '21';
-	if (isDone) return '31';
+	if (isDone) return '51';
 	return '11';
 }
 

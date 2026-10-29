@@ -321,7 +321,8 @@ pub fn status_when_run_ends(task_is_done: bool) -> String {
 }
 
 /// The status a task's own state implies, as a catalog id:
-/// running → In Progress, done → Done, stopped and unfinished → To Do.
+/// running → In Progress, done → Cek di Local (same target as the JIRA done hook),
+/// stopped and unfinished → To Do.
 ///
 /// Mirror image of [`status_when_run_ends`], which resolves the JIRA status
 /// *name* a run's end should transition an issue to; this one resolves the local
@@ -334,10 +335,18 @@ pub fn status_for_run_state(is_running: bool, is_done: bool) -> &'static str {
     if is_running {
         "21"
     } else if is_done {
-        "31"
+        "51"
     } else {
         "11"
     }
+}
+
+/// Workflow statuses that mean the day's work is checked off / waiting on pipeline.
+pub fn jira_status_implies_done(jira_status: &str) -> bool {
+    let Some(id) = resolve_status_id(jira_status) else {
+        return false;
+    };
+    matches!(id, "31" | "41" | "51" | "61" | "71")
 }
 
 /// Overwrite a day row's stored status with the one its own state now implies.
@@ -889,13 +898,13 @@ mod tests {
     #[test]
     fn run_state_implies_the_in_progress_done_and_todo_ids() {
         assert_eq!(status_for_run_state(true, false), "21");
-        assert_eq!(status_for_run_state(false, true), "31");
+        assert_eq!(status_for_run_state(false, true), "51");
         // A stop on an unfinished task reads To Do again, not nothing — the row
         // must not keep claiming In Progress with no timer behind it.
         assert_eq!(status_for_run_state(false, false), "11");
         // The implied ids must resolve through the catalog the picker shows.
         assert_eq!(status_label(status_for_run_state(true, false)), "In Progress");
-        assert_eq!(status_label(status_for_run_state(false, true)), "Done");
+        assert_eq!(status_label(status_for_run_state(false, true)), "Cek di Local");
         assert_eq!(status_label(status_for_run_state(false, false)), "To Do");
     }
 
@@ -923,12 +932,12 @@ mod tests {
         auto_status(&conn, "u1", 1);
         assert_eq!(status_label(&status_of(&conn, 1)), "To Do");
 
-        // Done: Done, even straight from a legacy value.
+        // Done: Cek di Local, even straight from a legacy value.
         conn.execute("UPDATE task_days SET done = 1 WHERE id = 2", []).unwrap();
         auto_status(&conn, "u1", 2);
-        assert_eq!(status_label(&status_of(&conn, 2)), "Done");
+        assert_eq!(status_label(&status_of(&conn, 2)), "Cek di Local");
 
-        // Un-done: back to To Do rather than staying on Done.
+        // Un-done: back to To Do rather than staying on Cek di Local.
         conn.execute("UPDATE task_days SET done = 0 WHERE id = 2", []).unwrap();
         auto_status(&conn, "u1", 2);
         assert_eq!(status_label(&status_of(&conn, 2)), "To Do");

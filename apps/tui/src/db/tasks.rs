@@ -683,6 +683,11 @@ pub fn start_timer(
         return Ok(None);
     }
     let now = now_ms();
+    // Resuming work clears a prior done check so the row can read In Progress again.
+    conn.execute(
+        "UPDATE task_days SET done = 0, updated_at = ?1 WHERE id = ?2 AND done != 0",
+        params![now, day_id],
+    )?;
     let mut stopped = Vec::new();
     if exclusive {
         for t in other_running(conn, user_id, day_id)? {
@@ -1259,8 +1264,13 @@ pub fn list_jira_issue_keys(conn: &Connection, user_id: &str) -> Result<Vec<(i64
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-/// Refresh `jira/status` from Jira for every linked issue key.
-pub fn refresh_jira_statuses(conn: &Connection, user_id: &str) -> Result<(Vec<(String, String)>, Vec<String>)> {
+/// Refresh `jira/status` from Jira for every linked issue key and mirror the
+/// reported workflow status onto day rows when the timer is not running.
+pub fn refresh_jira_statuses(
+    conn: &Connection,
+    user_id: &str,
+    apply_work_date: Option<&str>,
+) -> Result<(Vec<(String, String)>, Vec<String>)> {
     let keys = list_jira_issue_keys(conn, user_id)?;
     let mut updated = Vec::new();
     let mut warnings = Vec::new();
@@ -1269,6 +1279,11 @@ pub fn refresh_jira_statuses(conn: &Connection, user_id: &str) -> Result<(Vec<(S
             Ok((k, _summary, status)) => {
                 if !status.is_empty() {
                     crate::db::integrations::upsert(conn, task_id, "jira", "status", Some(&status))?;
+                    if let Some(date) = apply_work_date {
+                        if let Err(e) = apply_jira_status_to_day(conn, user_id, task_id, &status, date) {
+                            warnings.push(format!("{key}: {e:#}"));
+                        }
+                    }
                     updated.push((k, status));
                 }
             }
@@ -1276,6 +1291,104 @@ pub fn refresh_jira_statuses(conn: &Connection, user_id: &str) -> Result<(Vec<(S
         }
     }
     Ok((updated, warnings))
+}
+
+pub fn find_task_id_by_issue_key(
+    conn: &Connection,
+    user_id: &str,
+    issue_key: &str,
+) -> Result<Option<i64>> {
+    conn.query_row(
+        "SELECT t.id FROM tasks t
+         INNER JOIN task_integrations k ON k.task_id = t.id
+         WHERE t.user_id = ?1 AND k.\"group\" = 'jira' AND k.field = 'issue_key'
+         AND upper(trim(k.value)) = upper(trim(?2))",
+        params![user_id, issue_key],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
+/// Mirror a JIRA workflow status onto one day row and keep the done flag aligned.
+///
+/// Skips rows that are running — the timer owns their status via `auto_status`.
+pub fn apply_jira_status_to_day(
+    conn: &Connection,
+    user_id: &str,
+    task_id: i64,
+    jira_status: &str,
+    work_date: &str,
+) -> Result<bool> {
+    let status = jira_status.trim();
+    if status.is_empty() {
+        return Ok(false);
+    }
+    let Some(status_id) = crate::jira::resolve_status_id(status) else {
+        anyhow::bail!("unknown JIRA status {status:?}");
+    };
+    crate::db::integrations::upsert(conn, task_id, "jira", "status", Some(status))?;
+    let implies_done = crate::jira::jira_status_implies_done(status);
+    let now = now_ms();
+    let n = conn.execute(
+        "UPDATE task_days SET status = ?1, done = ?2, updated_at = ?3
+         WHERE task_id = ?4 AND work_date = ?5 AND is_running = 0
+           AND task_id IN (SELECT id FROM tasks WHERE id = ?4 AND user_id = ?6)",
+        params![
+            status_id,
+            implies_done as i64,
+            now,
+            task_id,
+            work_date,
+            user_id
+        ],
+    )?;
+    Ok(n > 0)
+}
+
+pub fn apply_jira_status_for_issue_key(
+    conn: &Connection,
+    user_id: &str,
+    issue_key: &str,
+    jira_status: &str,
+    work_date: &str,
+) -> Result<bool> {
+    let Some(task_id) = find_task_id_by_issue_key(conn, user_id, issue_key)? else {
+        return Ok(false);
+    };
+    apply_jira_status_to_day(conn, user_id, task_id, jira_status, work_date)
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct PipelineJiraRow {
+    pub key: String,
+    #[serde(default)]
+    pub action: String,
+    #[serde(default, rename = "target_status")]
+    pub target_status: Option<String>,
+}
+
+/// Apply timer DB updates from a `jira-local-ok-pr-sync --json` payload.
+pub fn apply_pipeline_jira_rows(
+    conn: &Connection,
+    user_id: &str,
+    work_date: &str,
+    rows: &[PipelineJiraRow],
+) -> Result<usize> {
+    let mut applied = 0usize;
+    for row in rows {
+        let status = match row.target_status.as_deref() {
+            Some(s) if !s.trim().is_empty() => s.trim(),
+            _ => continue,
+        };
+        if row.action != "transition" && row.action != "ready_and_transition" {
+            continue;
+        }
+        if apply_jira_status_for_issue_key(conn, user_id, &row.key, status, work_date)? {
+            applied += 1;
+        }
+    }
+    Ok(applied)
 }
 
 

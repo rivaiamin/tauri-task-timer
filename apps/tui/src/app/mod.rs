@@ -419,7 +419,7 @@ impl App {
 
     fn kanban_refresh(&mut self) -> Result<()> {
         self.set_status("kanban: refreshing jira…");
-        let (_, warnings) = tasks::refresh_jira_statuses(&self.conn, &self.user_id)?;
+        let (_, warnings) = tasks::refresh_jira_statuses(&self.conn, &self.user_id, Some(&self.date_str()))?;
         self.reload_kanban()?;
         if warnings.is_empty() {
             self.set_status("kanban: refreshed jira status");

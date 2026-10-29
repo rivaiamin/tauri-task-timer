@@ -44,7 +44,7 @@ pub fn kanban_pull_sprint(
         },
     )?
     .len();
-    let (_, warnings) = tasks::refresh_jira_statuses(conn, user_id)?;
+    let (_, warnings) = tasks::refresh_jira_statuses(conn, user_id, Some(work_date))?;
     Ok(KanbanPullReport { ingested, warnings })
 }
 

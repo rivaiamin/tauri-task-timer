@@ -5,6 +5,7 @@ import * as jira from './jira';
 import { upsertIntegration } from './taskService';
 import { ingestJiraIssues } from './jiraIngest';
 import { isDoneJiraStatus } from '$lib/kanbanColumns';
+import { applyJiraStatusToDay, applyPipelineJiraRows, type PipelineJiraRow } from './jiraStatusApply';
 import type { KanbanCard, KanbanPullResponse, KanbanPipelineName } from './kanbanContracts';
 
 export type { KanbanCard, KanbanPullResponse, KanbanPipelineName } from './kanbanContracts';
@@ -71,7 +72,8 @@ function listIssueKeys(userId: string): { taskId: number; key: string }[] {
 }
 
 export async function refreshKanbanStatuses(
-	userId: string
+	userId: string,
+	workDate: string
 ): Promise<{ updated: { key: string; status: string }[]; warnings: string[] }> {
 	const updated: { key: string; status: string }[] = [];
 	const warnings: string[] = [];
@@ -83,6 +85,11 @@ export async function refreshKanbanStatuses(
 		}
 		if (issue.status) {
 			upsertIntegration(userId, taskId, 'jira', 'status', issue.status);
+			try {
+				applyJiraStatusToDay(userId, taskId, issue.status, workDate);
+			} catch (e) {
+				warnings.push(`${key}: ${e instanceof Error ? e.message : String(e)}`);
+			}
 			updated.push({ key: issue.key, status: issue.status });
 		}
 	}
@@ -106,7 +113,7 @@ export async function pullKanbanSprint(
 		})),
 		'kanban'
 	);
-	const refresh = await refreshKanbanStatuses(userId);
+	const refresh = await refreshKanbanStatuses(userId, workDate);
 	const issuesProcessed = issues.length;
 	return {
 		ingested: issuesProcessed,

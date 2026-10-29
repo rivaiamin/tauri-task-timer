@@ -23,7 +23,7 @@ const mode = process.argv.includes('--self-test') ? 'self-test' : 'cli';
 
 // The catalog ids are the app's, from apps/tui/src/jira.rs JIRA_STATUSES.
 const IN_PROGRESS = '21';
-const DONE = '31';
+const DONE = '51';
 const TODO = '11';
 
 const SCHEMA = `

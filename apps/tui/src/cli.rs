@@ -144,9 +144,16 @@ pub enum KanbanPipelineAction {
     },
     /// Run jira-unassigned-todo.
     Unassigned {
-        #[arg(long)]
         project: Option<String>,
     },
+}
+
+fn dry_run_pipeline(action: &KanbanPipelineAction) -> bool {
+    match action {
+        KanbanPipelineAction::LocalOk { dry_run } => *dry_run,
+        KanbanPipelineAction::ProdDone { dry_run, .. } => *dry_run,
+        KanbanPipelineAction::Unassigned { .. } => false,
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -178,6 +185,13 @@ pub enum JiraAction {
     Ensure {
         #[arg(value_name = "KEY")]
         key: String,
+    },
+    /// Mirror a JIRA workflow status onto the timer (integration row + day row).
+    ApplyStatus {
+        #[arg(value_name = "KEY")]
+        key: String,
+        #[arg(value_name = "STATUS")]
+        status: String,
     },
 }
 
@@ -444,6 +458,15 @@ pub fn run(
             // or not the JIRA hook below can be reached.
             jira::auto_status(conn, user_id, day_id);
             if !undo {
+                if let Some(key) = jira::issue_key_from_task(&task.label, task.description_text()) {
+                    let _ = db::tasks::apply_jira_status_for_issue_key(
+                        conn,
+                        user_id,
+                        &key,
+                        &jira::status_done(),
+                        date_iso,
+                    );
+                }
                 warn_jira(&jira::fire_on_done(
                     &task.label,
                     task.description_text(),
@@ -571,6 +594,24 @@ pub fn run(
                     .ok_or_else(|| anyhow::anyhow!("JIRA returned no issue for {key}"))?;
                 emit_task(&task, json)
             }
+            JiraAction::ApplyStatus { key, status } => {
+                let applied = db::tasks::apply_jira_status_for_issue_key(
+                    conn, user_id, &key, &status, date_iso,
+                )?;
+                if json {
+                    emit_json(&serde_json::json!({
+                        "key": key,
+                        "status": status,
+                        "applied": applied,
+                    }))
+                } else if applied {
+                    println!("applied\t{key}\t{status}");
+                    Ok(())
+                } else {
+                    eprintln!("no linked timer task for {key} (or day row missing)");
+                    Ok(())
+                }
+            }
         },
 
         Command::Kanban { action } => {
@@ -589,7 +630,8 @@ pub fn run(
                     Ok(())
                 }
                 KanbanAction::Refresh => {
-                    let (updated, warnings) = db::tasks::refresh_jira_statuses(conn, user_id)?;
+                    let (updated, warnings) =
+                        db::tasks::refresh_jira_statuses(conn, user_id, Some(date_iso))?;
                     if json {
                         emit_json(&serde_json::json!({ "updated": updated, "warnings": warnings }))?;
                     } else {
@@ -614,17 +656,29 @@ pub fn run(
                     Ok(())
                 }
                 KanbanAction::Pipeline { action } => {
+                    let pipeline_dry = dry_run_pipeline(&action);
                     let out = match action {
                         KanbanPipelineAction::LocalOk { dry_run } => {
-                            kanban::run_local_ok_pr_sync(cfg, &projects, dry_run, json)?
+                            kanban::run_local_ok_pr_sync(cfg, &projects, dry_run, true)?
                         }
                         KanbanPipelineAction::ProdDone { days, dry_run, apply } => {
-                            kanban::run_cek_di_prod_done(cfg, &projects, days, dry_run, apply, json)?
+                            kanban::run_cek_di_prod_done(cfg, &projects, days, dry_run, apply, true)?
                         }
                         KanbanPipelineAction::Unassigned { project } => {
-                            kanban::run_unassigned_todo(cfg, project.as_deref(), json)?
+                            kanban::run_unassigned_todo(cfg, project.as_deref(), true)?
                         }
                     };
+                    if !pipeline_dry {
+                        if let Ok(rows) = serde_json::from_str::<Vec<db::tasks::PipelineJiraRow>>(&out.stdout)
+                        {
+                            let applied = db::tasks::apply_pipeline_jira_rows(
+                                conn, user_id, date_iso, &rows,
+                            )?;
+                            if !json && applied > 0 {
+                                eprintln!("task-timer: applied {applied} status row(s)");
+                            }
+                        }
+                    }
                     if json {
                         emit_json(&serde_json::json!({
                             "exitCode": out.exit_code,
