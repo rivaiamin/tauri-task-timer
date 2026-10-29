@@ -3,6 +3,6 @@ packages:
   - 'packages/*'
 
 # Allow these packages to run their install/build scripts (pnpm v10 blocks by default).
-onlyBuiltDependencies:
-  - esbuild
-  - better-sqlite3
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
