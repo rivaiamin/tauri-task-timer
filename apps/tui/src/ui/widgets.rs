@@ -81,14 +81,28 @@ pub fn draw_status_dropdown(frame: &mut Frame, inner: Rect, top: u16, selected: 
     );
 }
 
-fn picked_if(picked: bool) -> Style {
+/// List row / lane selection. Uses reverse video (SGR 7), not underline or
+/// explicit fg/bg — those are often dropped in embedded terminals (Paseo xterm.js)
+/// even when tmux’s own status line looks colorful.
+pub fn row_picked(picked: bool) -> Style {
     if picked {
-        Style::default()
-            .fg(Color::Cyan)
-            .add_modifier(Modifier::UNDERLINED | Modifier::BOLD)
+        Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
     } else {
         Style::default()
     }
+}
+
+/// Active field in an edit form.
+pub fn field_picked(active: bool) -> Style {
+    if active {
+        Style::default().add_modifier(Modifier::REVERSED)
+    } else {
+        Style::default()
+    }
+}
+
+fn picked_if(picked: bool) -> Style {
+    row_picked(picked)
 }
 
 pub fn draw_jira(frame: &mut Frame, mode: &JiraMode) {
@@ -155,9 +169,7 @@ pub fn draw_jira(frame: &mut Frame, mode: &JiraMode) {
                     ];
                     let mut style = Style::default();
                     if i == *selected {
-                        style = style
-                            .fg(Color::Cyan)
-                            .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
+                        style = row_picked(true);
                     }
                     Line::from(spans).style(style)
                 })

@@ -66,9 +66,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 .map(|s| format!(" [{}]", s))
                 .unwrap_or_default();
             let head_style = if selected {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::UNDERLINED | Modifier::BOLD)
+                super::widgets::row_picked(true)
             } else {
                 Style::default()
             };

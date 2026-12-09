@@ -42,6 +42,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
             .map(|(i, t)| {
                 let marker = if t.is_running {
                     "▶ "
+                } else if i == app.selected {
+                    "> "
                 } else if t.done {
                     "✓ "
                 } else {
@@ -88,15 +90,12 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     }
                 }
                 let mut style = Style::default();
-                if t.is_running {
-                    style = style.fg(Color::Green);
-                } else if t.done && i != app.selected {
-                    style = style.fg(Color::DarkGray);
-                }
                 if i == app.selected {
-                    style = style
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
+                    style = super::widgets::row_picked(true);
+                } else if t.is_running {
+                    style = style.fg(Color::Green);
+                } else if t.done {
+                    style = style.fg(Color::DarkGray);
                 }
                 ListItem::new(Line::from(spans).style(style))
             })
@@ -302,15 +301,7 @@ fn draw_form(
         ])
         .split(inner);
 
-    let active = |f: Field| {
-        if field == f {
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::UNDERLINED)
-        } else {
-            Style::default()
-        }
-    };
+    let active = |f: Field| super::widgets::field_picked(field == f);
     // The field holds a catalog id; show the label the operator picked.
     let status_display = if status.is_empty() {
         "—".to_string()
@@ -488,12 +479,11 @@ fn draw_git(frame: &mut Frame, mode: &GitMode) {
                         ),
                         Span::raw(format!("  {}", pr.title)),
                     ];
-                    let mut style = Style::default();
-                    if i == *selected {
-                        style = style
-                            .fg(Color::Cyan)
-                            .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
-                    }
+                    let style = if i == *selected {
+                        super::widgets::row_picked(true)
+                    } else {
+                        Style::default()
+                    };
                     Line::from(spans).style(style)
                 })
                 .collect();
@@ -709,12 +699,11 @@ pub fn draw_comments(
         for (i, c) in comments.iter().enumerate() {
             let subject = c.subject.as_deref().unwrap_or("");
             let summary = c.summary.as_deref().unwrap_or("");
-            let mut style = Style::default();
-            if i == selected {
-                style = style
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
-            }
+            let style = if i == selected {
+                super::widgets::row_picked(true)
+            } else {
+                Style::default()
+            };
             lines.push(
                 Line::from(vec![
                     Span::styled(format!(" {subject} "), Style::default().fg(Color::Yellow)),

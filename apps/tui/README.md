@@ -39,6 +39,37 @@ task-timer-tui [--config PATH] [--date YYYY-MM-DD] [--db PATH]
 Web and TUI can open the same DB (WAL). Last write wins on conflicts; the TUI
 reloads every second.
 
+### Paseo embedded terminal
+
+Paseo’s workspace tab is xterm.js on a default `sh` PTY (`TERM` is usually `xterm`).
+You may see **tmux’s own** status line in full color while **application** SGR still
+looks flat — different layers (tmux paints its chrome; the TUI uses the alternate
+screen and explicit color/selection attributes).
+
+The TUI forces ANSI color output on startup, draws on the **main** terminal
+buffer (not xterm’s alternate screen — SGR there is broken in Paseo even when
+`printf '\033[33m…'` works), and marks the selected row with reverse video plus
+a `> ` / `▶ ` prefix.
+
+Native terminals that prefer a clean scrollback on exit can opt back into the
+alternate screen:
+
+```bash
+TASK_TIMER_TUI_ALTERNATE_SCREEN=1 task-timer-tui
+```
+
+If status colors are still missing in the bare Paseo tab, start a UTF-8 tmux
+session and run the binary inside it:
+
+```bash
+tmux -2 new -s timer
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
+task-timer-tui
+```
+
+For the least friction, run `task-timer-tui` in a host terminal (foot, kitty, …)
+on the same machine; it shares the same config and database path.
+
 ## Keys
 
 Press `?` in the app for the full map. Daily view, vim-style navigation,

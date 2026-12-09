@@ -2295,7 +2295,7 @@ impl App {
     }
 
     pub fn run(&mut self) -> Result<()> {
-        let mut terminal = ratatui::init();
+        let mut terminal = init_interactive_terminal()?;
         let result = (|| {
             crossterm::execute!(
                 std::io::stdout(),
@@ -2356,6 +2356,23 @@ impl App {
         );
         ratatui::restore();
         result
+    }
+}
+
+/// Raw mode + fullscreen viewport. Skips the alternate screen unless
+/// `TASK_TIMER_TUI_ALTERNATE_SCREEN=1` — Paseo’s embedded xterm applies SGR on the main
+/// buffer (your `printf` test) but not reliably on the alt buffer ratatui::init() uses.
+fn init_interactive_terminal() -> Result<ratatui::DefaultTerminal> {
+    crossterm::style::force_color_output(true);
+    let use_alt = std::env::var("TASK_TIMER_TUI_ALTERNATE_SCREEN")
+        .is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "yes"));
+    if use_alt {
+        ratatui::try_init().map_err(|e| anyhow::anyhow!(e))
+    } else {
+        ratatui::try_init_with_options(ratatui::TerminalOptions {
+            viewport: ratatui::Viewport::Fullscreen,
+        })
+        .map_err(|e| anyhow::anyhow!(e))
     }
 }
 

@@ -60,9 +60,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                     && row_idx == app.kanban.selected_row
                     && !indices.is_empty();
                 let style = if selected {
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+                    super::widgets::row_picked(true)
                 } else {
                     Style::default()
                 };

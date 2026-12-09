@@ -76,9 +76,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 .map(|(index, driver)| {
                     let selected = index == state.selected;
                     let style = if selected {
-                        Style::default()
-                            .fg(Color::Cyan)
-                            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+                        super::widgets::row_picked(true)
                     } else {
                         Style::default()
                     };
