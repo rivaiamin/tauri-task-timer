@@ -497,6 +497,16 @@ impl Worklog {
             false,
         )
     }
+
+    /// Worklog only — no Jira workflow transition (timer stopped locally).
+    pub fn record_worklog_only(&self) -> Warnings {
+        let Some(key) = jira_key(&self.label, &self.description) else {
+            return Warnings::new();
+        };
+        warn(&key, "worklog", log_work(&key, self.seconds, self.started_ms))
+            .into_iter()
+            .collect()
+    }
 }
 
 /// Failures from a JIRA side effect, one entry per failed call.

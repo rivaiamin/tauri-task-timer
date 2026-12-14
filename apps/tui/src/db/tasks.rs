@@ -377,6 +377,57 @@ pub fn ensure_day_row(
 /// caller-supplied description fills in a task that has none, and a task that
 /// already has one keeps it. That is what "the description carries over to the
 /// next day" means now — there is only ever one.
+/// Whether a stored description should be replaced by a fresh JIRA summary.
+///
+/// Custom descriptions (anything that is not empty, the label, or a legacy
+/// `KEY <summary>` prefix from old sprint labels) are left alone.
+pub fn description_should_refresh(label: &str, current: Option<&str>, summary: &str) -> bool {
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return false;
+    }
+    match current.map(str::trim).filter(|s| !s.is_empty()) {
+        None => true,
+        Some(cur) if cur.eq_ignore_ascii_case(summary) => false,
+        Some(cur) if cur.eq_ignore_ascii_case(label) => true,
+        Some(cur) => {
+            let prefix = format!("{label} ");
+            cur.to_ascii_uppercase()
+                .starts_with(&prefix.to_ascii_uppercase())
+        }
+    }
+}
+
+/// Refresh `tasks.description` from JIRA when it is empty or a known placeholder.
+pub fn refresh_task_description_from_jira(
+    conn: &Connection,
+    user_id: &str,
+    task_id: i64,
+    label: &str,
+    summary: &str,
+) -> Result<()> {
+    let current: Option<String> = match conn
+        .query_row(
+            "SELECT description FROM tasks WHERE id = ?1 AND user_id = ?2",
+            params![task_id, user_id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+    {
+        Some(desc) => desc,
+        None => return Ok(()),
+    };
+    if !description_should_refresh(label, current.as_deref(), summary) {
+        return Ok(());
+    }
+    let now = now_ms();
+    conn.execute(
+        "UPDATE tasks SET description = ?1, updated_at = ?2 WHERE id = ?3 AND user_id = ?4",
+        params![summary.trim(), now, task_id, user_id],
+    )?;
+    Ok(())
+}
+
 /// Insert or reuse a task identity (no `task_days` row).
 pub fn create_task_identity(
     conn: &Connection,
@@ -402,11 +453,7 @@ pub fn create_task_identity(
     match existing_id {
         Some(id) => {
             if let Some(desc) = supplied {
-                conn.execute(
-                    "UPDATE tasks SET description = ?1, updated_at = ?2
-                     WHERE id = ?3 AND (description IS NULL OR description = '')",
-                    params![desc, now, id],
-                )?;
+                refresh_task_description_from_jira(conn, user_id, id, label, desc)?;
             }
             Ok(id)
         }
@@ -525,7 +572,7 @@ pub fn normalize_legacy_jira_label(
         |r| r.get(0),
     )?;
     if current.eq_ignore_ascii_case(key) {
-        return Ok(());
+        return refresh_task_description_from_jira(conn, user_id, task_id, key, summary);
     }
     let prefix = format!("{key} ");
     if !current
@@ -1459,6 +1506,49 @@ mod tests {
         )
         .unwrap();
         conn
+    }
+
+    #[test]
+    fn description_should_refresh_stale_placeholders_only() {
+        assert!(description_should_refresh("AIMSIS-1", None, "Real summary"));
+        assert!(description_should_refresh("AIMSIS-1", Some("AIMSIS-1"), "Real summary"));
+        assert!(description_should_refresh(
+            "AIMSIS-1",
+            Some("AIMSIS-1 old label text"),
+            "Real summary"
+        ));
+        assert!(!description_should_refresh(
+            "AIMSIS-1",
+            Some("Real summary"),
+            "Real summary"
+        ));
+        assert!(!description_should_refresh(
+            "AIMSIS-1",
+            Some("Hand-written notes"),
+            "Real summary"
+        ));
+    }
+
+    #[test]
+    fn jira_ensure_refreshes_placeholder_description() {
+        let conn = setup();
+        let id = create_task_identity(&conn, "u1", "AIMSIS-99", Some("AIMSIS-99")).unwrap();
+        refresh_task_description_from_jira(
+            &conn,
+            "u1",
+            id,
+            "AIMSIS-99",
+            "Pin Gloria layer digest",
+        )
+        .unwrap();
+        let desc: String = conn
+            .query_row(
+                "SELECT description FROM tasks WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(desc, "Pin Gloria layer digest");
     }
 
     #[test]

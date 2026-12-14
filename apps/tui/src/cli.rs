@@ -69,6 +69,9 @@ pub enum Command {
     Stop {
         #[arg(value_name = "TASK")]
         task: String,
+        /// Post the worklog but do not transition Jira or rewrite the day status to To Do.
+        #[arg(long)]
+        keep_jira_status: bool,
     },
     Reset {
         #[arg(value_name = "TASK")]
@@ -235,7 +238,7 @@ impl TaskOut {
             id: task.id,
             label: task.label.clone(),
             description: task.description.clone(),
-            status: task.status.clone(),
+            status: jira::status_label(&task.status).to_string(),
             is_running: task.is_running,
             done: task.done,
             elapsed_seconds: task.elapsed_time,
@@ -401,18 +404,27 @@ pub fn run(
                 .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
             emit_task(&started, json)
         }
-        Command::Stop { task } => {
+        Command::Stop {
+            task,
+            keep_jira_status,
+        } => {
             let task = resolve_task(conn, user_id, date_iso, &task)?;
             let worklog = Worklog::capture(&task, now_ms());
             let id = task.id;
             let day_id = task.day_id;
             db::tasks::stop_timer(conn, user_id, day_id)?
                 .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
-            // A stop on an unfinished task reads To Do again. Written before the
-            // JIRA call so the row is correct even while JIRA is slow.
-            jira::auto_status(conn, user_id, day_id);
-            if let Some(worklog) = &worklog {
-                warn_jira(&worklog.record_and_reopen());
+            if keep_jira_status {
+                if let Some(worklog) = &worklog {
+                    warn_jira(&worklog.record_worklog_only());
+                }
+            } else {
+                // A stop on an unfinished task reads To Do again. Written before the
+                // JIRA call so the row is correct even while JIRA is slow.
+                jira::auto_status(conn, user_id, day_id);
+                if let Some(worklog) = &worklog {
+                    warn_jira(&worklog.record_and_reopen());
+                }
             }
             let task = db::tasks::get_task_by_day(conn, user_id, day_id)?
                 .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
