@@ -69,9 +69,9 @@ pub enum Command {
     Stop {
         #[arg(value_name = "TASK")]
         task: String,
-        /// Post the worklog but do not transition Jira or rewrite the day status to To Do.
+        /// Transition Jira back to To Do after posting the worklog (opt-in; stop is Jira-neutral by default).
         #[arg(long)]
-        keep_jira_status: bool,
+        reopen: bool,
     },
     Reset {
         #[arg(value_name = "TASK")]
@@ -404,27 +404,23 @@ pub fn run(
                 .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
             emit_task(&started, json)
         }
-        Command::Stop {
-            task,
-            keep_jira_status,
-        } => {
+        Command::Stop { task, reopen } => {
             let task = resolve_task(conn, user_id, date_iso, &task)?;
             let worklog = Worklog::capture(&task, now_ms());
             let id = task.id;
             let day_id = task.day_id;
             db::tasks::stop_timer(conn, user_id, day_id)?
                 .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
-            if keep_jira_status {
-                if let Some(worklog) = &worklog {
-                    warn_jira(&worklog.record_worklog_only());
-                }
-            } else {
-                // A stop on an unfinished task reads To Do again. Written before the
-                // JIRA call so the row is correct even while JIRA is slow.
+            if reopen {
+                // Opt-in: read To Do again. Written before the JIRA call so the row is
+                // correct even while JIRA is slow.
                 jira::auto_status(conn, user_id, day_id);
                 if let Some(worklog) = &worklog {
                     warn_jira(&worklog.record_and_reopen());
                 }
+            } else if let Some(worklog) = &worklog {
+                // Default: the worklog is booked and the ticket keeps its status.
+                warn_jira(&worklog.record_worklog_only());
             }
             let task = db::tasks::get_task_by_day(conn, user_id, day_id)?
                 .ok_or_else(|| anyhow::anyhow!("task {id} not found"))?;
